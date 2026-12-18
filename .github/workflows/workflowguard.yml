@@ -1,0 +1,38 @@
+name: WorkflowGuard Review
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "action.yml"
+      - "src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review-workflows:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build WorkflowGuard bundle
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install and build
+        run: npm ci && npm run build
+
+      - name: Run WorkflowGuard
+        uses: ./
+        with:
+          workflows-path: ".github/workflows"
+          severity-threshold: "medium"

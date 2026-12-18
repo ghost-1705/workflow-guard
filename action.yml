@@ -1,0 +1,46 @@
+name: "WorkflowGuard"
+description: "Reviews GitHub Actions workflow files for security risks and reports actionable findings with practical fixes."
+author: "WorkflowGuard Contributors"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  workflows-path:
+    description: "Directory containing GitHub Actions workflow YAML files."
+    required: false
+    default: ".github/workflows"
+  severity-threshold:
+    description: "Minimum severity required to fail the action (low, medium, high, critical, none)."
+    required: false
+    default: "high"
+  config-file:
+    description: "Optional path to WorkflowGuard JSON config file."
+    required: false
+    default: ".github/workflowguard.json"
+  baseline-file:
+    description: "Optional path to accepted findings baseline/allowlist JSON file."
+    required: false
+    default: ".github/workflowguard-baseline.json"
+  ignore-paths:
+    description: "Comma-separated file names or relative patterns to skip during scanning."
+    required: false
+    default: ""
+  fail-on-parse-error:
+    description: "Exit nonzero when a workflow YAML file fails to parse."
+    required: false
+    default: "true"
+
+outputs:
+  findings-count:
+    description: "Total number of unsuppressed findings."
+  suppressed-count:
+    description: "Number of findings suppressed by baseline/allowlist."
+  highest-severity:
+    description: "Highest severity among unsuppressed findings (none, low, medium, high, critical)."
+  parse-errors-count:
+    description: "Number of workflow files with YAML parse errors."
+
+runs:
+  using: "node20"
+  main: "dist/index.cjs"
