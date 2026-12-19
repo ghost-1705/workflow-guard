@@ -1,0 +1,21 @@
+name: Unpinned Actions
+
+on: [push]
+
+permissions:
+  contents: read
+
+jobs:
+  reuse:
+    uses: org/shared-workflows/.github/workflows/lint.yml@main
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup from branch
+        uses: actions/setup-node@main
+      - name: Container without digest
+        uses: docker://alpine:latest

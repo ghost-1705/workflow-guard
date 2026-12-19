@@ -1,0 +1,19 @@
+name: Unsafe PR Target
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  test-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute PR code
+        run: echo "running tests on PR head"

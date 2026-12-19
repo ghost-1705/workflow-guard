@@ -1,0 +1,5 @@
+name: Broken YAML
+on: [push
+jobs:
+  broken:
+    runs-on: [ubuntu-latest
