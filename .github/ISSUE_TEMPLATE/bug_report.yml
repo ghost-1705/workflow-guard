@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a bug, crash, or false positive/negative in WorkflowGuard
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior (or false positive/negative).
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Minimal workflow YAML
+      description: Paste a harmless workflow snippet that reproduces the issue (remove any real secrets or private URLs).
+      render: yaml
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit SHA
+      placeholder: "0.1.0"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How are you running WorkflowGuard?
+      options:
+        - GitHub Action
+        - Local CLI (node dist/index.cjs)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect WorkflowGuard to report or exit with?
+    validations:
+      required: false

@@ -1,0 +1,25 @@
+name: Rule or feature request
+description: Propose a new security rule (e.g., WG007) or CLI/Action improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Security risk or problem
+      description: Describe the workflow misconfiguration or usability gap this addresses.
+    validations:
+      required: true
+  - type: textarea
+    id: vulnerable-example
+    attributes:
+      label: Example vulnerable workflow (optional)
+      render: yaml
+    validations:
+      required: false
+  - type: textarea
+    id: safe-example
+    attributes:
+      label: Recommended safe alternative (optional)
+      render: yaml
+    validations:
+      required: false

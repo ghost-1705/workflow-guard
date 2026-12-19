@@ -1,20 +1,52 @@
+<div align="center">
+
 # WorkflowGuard
 
-**WorkflowGuard** is an open-source GitHub Action and CLI tool that statically reviews GitHub Actions workflow files under `.github/workflows/` and reports security risks with concrete, practical fixes.
+**Static security reviewer for GitHub Actions workflows — catch misconfigurations early with practical, copy-paste fixes.**
 
-> **Scope note:** WorkflowGuard evaluates deterministic static patterns to help teams catch common workflow misconfigurations early. A passing check does not prove a workflow is "secure" or free of other vulnerabilities.
+[![CI](https://github.com/ghost-1705/workflow-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/ghost-1705/workflow-guard/actions/workflows/ci.yml)
+[![WorkflowGuard Review](https://github.com/ghost-1705/workflow-guard/actions/workflows/workflowguard.yml/badge.svg)](https://github.com/ghost-1705/workflow-guard/actions/workflows/workflowguard.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg)](https://www.typescriptlang.org/)
 
-## Features
+[Quick Start](#-quick-start-github-action) · [CLI Usage](#-running-locally-cli) · [Rules](#-supported-rules) · [Configuration](#-configuration) · [Baseline](#-baseline--allowlist) · [Contributing](./CONTRIBUTING.md)
 
-- Scans `.yml` and `.yaml` workflow files using the maintained [`yaml`](https://github.com/eemeli/yaml) parser with preserved 1-based line and column locations.
-- Never executes workflow commands, contacts external targets, or prints secret values.
-- Emits GitHub Actions annotations (`::error`, `::warning`, `::notice`), job summaries (`GITHUB_STEP_SUMMARY`), and action outputs (`GITHUB_OUTPUT`).
-- Configurable failure severity threshold (`low`, `medium`, `high`, `critical`, `none`).
-- Baseline / allowlist support for accepted findings with optional reasons and expiration dates.
+</div>
+
+---
+
+## Why WorkflowGuard?
+
+GitHub Actions workflows often hold write-capable tokens and production secrets, yet small YAML mistakes—like unpinned actions, unsafe `pull_request_target` checkouts, or shell interpolation of PR titles—can expose an entire repository.
+
+**WorkflowGuard** parses `.github/workflows/*.yml` and `*.yaml` files locally with exact 1-based line and column locations, flags common security risks, explains *why* each matters, and gives concrete remediation steps.
+
+- **Zero execution & offline-first:** Never executes workflow commands, contacts external hosts, or prints secret values.
+- **GitHub-native output:** Emits inline PR annotations (`::error`, `::warning`, `::notice`), Markdown job summaries (`GITHUB_STEP_SUMMARY`), and action outputs (`GITHUB_OUTPUT`).
+- **Actionable baselining:** Suppress accepted legacy findings using stable fingerprints, reasons, and auto-expiring `YYYY-MM-DD` dates.
+- **Configurable gates:** Fail CI at `low`, `medium`, `high`, `critical`, or run in audit-only mode (`none`).
+
+> **Scope note:** WorkflowGuard checks deterministic static patterns to help teams catch common workflow misconfigurations early. A passing check does not guarantee a workflow is free of other security vulnerabilities.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A[".github/workflows/*.yml"] --> B["YAML AST Parse (LineCounter)"]
+    B --> C["Rules WG001–WG006"]
+    C --> D["Baseline Filter (expiry + fingerprint)"]
+    D --> E["Threshold & Parse Error Gate"]
+    E --> F["text / github annotations / json"]
+```
+
+---
 
 ## Quick Start (GitHub Action)
 
-Add `.github/workflows/workflowguard.yml` to your repository (pinning to the full commit SHA of a release):
+Add `.github/workflows/workflowguard.yml` to your repository (pinning to the full 40-character commit SHA of a commit or release):
 
 ```yaml
 name: WorkflowGuard Review
@@ -40,35 +72,101 @@ jobs:
           persist-credentials: false
 
       - name: Run WorkflowGuard
-        uses: your-org/workflow-guard@<full-40-char-commit-sha>
+        id: guard
+        uses: ghost-1705/workflow-guard@<full-40-char-commit-sha>
         with:
           workflows-path: ".github/workflows"
           severity-threshold: "high"
 ```
 
+### Action Inputs
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `workflows-path` | `.github/workflows` | Directory containing workflow YAML files |
+| `severity-threshold` | `high` | Minimum severity to fail the action (`low`, `medium`, `high`, `critical`, `none`) |
+| `config-file` | `.github/workflowguard.json` | Optional path to JSON config file |
+| `baseline-file` | `.github/workflowguard-baseline.json` | Optional path to accepted-findings baseline JSON |
+| `ignore-paths` | `""` | Comma-separated filenames or glob patterns to skip |
+| `fail-on-parse-error` | `"true"` | Exit nonzero when a workflow YAML file fails to parse |
+
+### Action Outputs
+
+| Output | Description |
+| --- | --- |
+| `findings-count` | Total number of active (unsuppressed) findings |
+| `suppressed-count` | Number of findings suppressed by the baseline |
+| `highest-severity` | Highest active severity (`none`, `low`, `medium`, `high`, `critical`) |
+| `parse-errors-count` | Number of workflow files with YAML parse errors |
+
+---
+
 ## Running Locally (CLI)
 
+Requires **Node.js >= 20.0.0**.
+
 ```bash
+git clone https://github.com/ghost-1705/workflow-guard.git
+cd workflow-guard
 npm install
 npm run build
+
+# Scan .github/workflows with default threshold (high)
+node dist/index.cjs
+
+# Scan with a custom directory and threshold
 node dist/index.cjs --workflows-path .github/workflows --severity-threshold medium
+
+# Machine-readable JSON output
+node dist/index.cjs --format json
+
+# Audit-only mode (report findings, exit 0 unless parse error)
+node dist/index.cjs --severity-threshold none
 ```
 
-CLI flags:
+### CLI Flags
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--workflows-path <dir>` | `.github/workflows` | Directory containing workflow YAML files |
 | `--severity-threshold <level>` | `high` | `low`, `medium`, `high`, `critical`, or `none` |
-| `--config <file>` | `.github/workflowguard.json` | Optional JSON config file |
+| `--config <file>` | `.github/workflowguard.json` | Optional JSON config file (throws if an explicit custom path is missing) |
 | `--baseline <file>` | `.github/workflowguard-baseline.json` | Optional accepted-findings allowlist |
-| `--ignore <patterns>` | `""` | Comma-separated file names or glob patterns to skip |
+| `--ignore <patterns>` | `""` | Comma-separated filenames or globs (`*`, `**`, `?`) to skip |
 | `--fail-on-parse-error` / `--no-fail-on-parse-error` | `true` | Whether malformed YAML exits nonzero |
 | `--format <fmt>` | Auto (`github` in Actions, else `text`) | `text`, `github`, or `json` |
+| `-h`, `--help` | — | Print help text and exit `0` |
 
-## Configuration & Baseline
+*(Note: `--format json` prints raw `ScanResult` JSON to stdout and does not write `GITHUB_STEP_SUMMARY` or `GITHUB_OUTPUT`.)*
 
-### `.github/workflowguard.json`
+### Example Output
+
+```text
+$ node dist/index.cjs --workflows-path test/fixtures/vulnerable --severity-threshold high
+WorkflowGuard scanned 7 file(s) (0 ignored).
+[MEDIUM] WG001 test/fixtures/vulnerable/missing-permissions.yml:3:1 - Workflow does not declare top-level `permissions`; jobs without explicit permissions inherit the repository default `GITHUB_TOKEN` permissions.
+  Why: Depending on repository settings, default `GITHUB_TOKEN` permissions can grant broad read/write access across contents, packages, and pull requests to every step and third-party action.
+  Fix: Set `permissions: {}` (or `permissions: { contents: read }`) at the workflow level and grant only the minimum required scopes per job.
+  Fingerprint: WG001:test/fixtures/vulnerable/missing-permissions.yml:missing-top-permissions
+[HIGH] WG004 test/fixtures/vulnerable/script-injection.yml:15:14 - Job 'check-title' step 'Echo untrusted PR title' interpolates `${{ github.event.pull_request.title }}` directly into a `run:` script.
+  Why: GitHub Actions expands `${{ ... }}` before the shell parses the command. An attacker who controls the PR title, branch name, comment, or commit message can break out of quotes and inject arbitrary shell commands.
+  Fix: Assign the expression to a step environment variable and quote it in shell:
+       ```yaml
+       env:
+         UNTRUSTED_INPUT: ${{ github.event.pull_request.title }}
+       run: |
+         printf '%s\n' "$UNTRUSTED_INPUT"
+       ```
+  Fingerprint: WG004:test/fixtures/vulnerable/script-injection.yml:job:check-title:Echo untrusted PR title:github.event.pull_request.title
+...
+Result: 13 active finding(s), highest severity=critical, threshold=high -> FAIL
+```
+
+---
+
+## Configuration
+
+Create `.github/workflowguard.json`:
 
 ```json
 {
@@ -81,11 +179,15 @@ CLI flags:
 }
 ```
 
-Precedence order (highest to lowest): CLI flags -> Action `INPUT_*` values -> `.github/workflowguard.json` -> defaults.
+- **Precedence (highest → lowest):** CLI flags → Action `INPUT_*` values → `.github/workflowguard.json` → defaults.
+- `ignorePaths` is **merged and deduplicated** across config file, Action input, and CLI `--ignore`.
+- `disabledRules` is configured only in `.github/workflowguard.json` (e.g., `["WG005"]`).
 
-### `.github/workflowguard-baseline.json`
+---
 
-Use a baseline file to record accepted findings without hiding new issues. Copy the `fingerprint` from the CLI output (or omit `fingerprint` to accept all findings for a given `ruleId` + `file`):
+## Baseline / Allowlist
+
+Use `.github/workflowguard-baseline.json` to record accepted findings without hiding new ones:
 
 ```json
 {
@@ -101,26 +203,44 @@ Use a baseline file to record accepted findings without hiding new issues. Copy 
 }
 ```
 
-Expired entries (`expires` in `YYYY-MM-DD`) automatically stop suppressing findings.
+- Omit `fingerprint` to accept all findings for a given `ruleId` + `file` (use `"*"` for all files).
+- `expires` must be a valid `YYYY-MM-DD` date; expired entries stop suppressing automatically.
+
+---
 
 ## Supported Rules
 
-| Rule ID | Name | Default Severities | What It Checks & Safer Alternative |
+| Rule ID | Name | Severities | What It Checks & Safer Alternative |
 | --- | --- | --- | --- |
-| `WG001` | Broad or missing permissions | `medium`, `critical` | Missing top-level `permissions`, `permissions: write-all`, or broad multi-job write scopes. **Fix:** Set top-level `permissions: {}` (or `contents: read`) and grant minimal scopes per job. |
-| `WG002` | Action not pinned to full commit SHA | `medium`, `high` | Third-party actions, reusable workflows, or `docker://` images using mutable tags/branches instead of 40-char commit SHAs (or `@sha256:...`). **Fix:** Pin to `@<40-char-sha> # vX.Y.Z`. |
-| `WG003` | Unsafe `pull_request_target` usage | `high`, `critical` | `pull_request_target` workflows checking out PR head refs (`github.event.pull_request.head.*`, `github.head_ref`, `refs/pull/`) or checking out and executing scripts. **Fix:** Use `pull_request` for untrusted code builds, or split into `pull_request` + `workflow_run`. |
-| `WG004` | Untrusted expression in `run` script | `medium`, `high`, `critical` | Direct `${{ ... }}` interpolation of PR titles/bodies/branches, issue/comment bodies, commit messages, or inputs inside `run:` shell commands. **Fix:** Pass the expression through step `env:` and quote `"$VAR"`. |
-| `WG005` | Checkout persists credentials | `low`, `medium` | `actions/checkout` without `persist-credentials: false` when later steps do not run git write commands (`git push`, `git commit`, `git tag`). **Fix:** Add `persist-credentials: false`. |
-| `WG006` | Broad secret exposure | `medium`, `high`, `critical` | `secrets: inherit`, `toJSON(secrets)`, workflow-level `env:` secrets, or multi-step job-level `env:` secrets. **Fix:** Scope secrets explicitly to the single step or reusable-workflow input that requires them. |
+| `WG001` | Broad or missing permissions | `medium`, `critical` | Missing top-level `permissions`, `permissions: write-all`, or broad/sensitive write scopes inherited by jobs. **Fix:** Set top-level `permissions: {}` (or `contents: read`) and grant minimal scopes per job. |
+| `WG002` | Action not pinned to full commit SHA | `medium`, `high` | Third-party actions, reusable workflows, or `docker://` images using mutable tags/branches or malformed digests instead of 40-char commit SHAs (or `@sha256:<64-hex>`). **Fix:** Pin to `@<40-char-sha> # vX.Y.Z`. |
+| `WG003` | Unsafe `pull_request_target` usage | `high`, `critical` | `pull_request_target` workflows checking out untrusted PR head refs or fork `with.repository` values, or checking out and executing scripts/local actions. **Fix:** Use `pull_request` for untrusted code builds, or split into `pull_request` + `workflow_run`. |
+| `WG004` | Untrusted expression in `run` script | `medium`, `high`, `critical` | Direct `${{ ... }}` interpolation of PR titles/bodies/branches, issue/comment/review/discussion bodies, commit messages, or inputs inside `run:` shell commands. **Fix:** Pass the expression via step `env:` and quote `"$VAR"`. |
+| `WG005` | Checkout persists credentials | `low`, `medium` | `actions/checkout` without `persist-credentials: false` when later steps do not run git write commands (`git push`, `git commit`, `git tag`, `gh release`). **Fix:** Add `persist-credentials: false`. |
+| `WG006` | Broad secret exposure | `medium`, `high`, `critical` | `secrets: inherit`, `toJSON(secrets)` (in `env:`, `with:`, or `run:`), workflow-level `env:` secrets, or multi-step job-level `env:` secrets (including bracket notation `secrets['...']`). **Fix:** Scope secrets explicitly to the single step or input that needs them. |
+
+---
 
 ## Known Limitations
 
-- **Static single-file scope:** WorkflowGuard does not resolve or fetch remote reusable workflows (`owner/repo/.github/workflows/...@sha`) or composite actions to inspect their internal steps.
+- **Static single-file scope:** Does not resolve or fetch remote reusable workflows (`owner/repo/.github/workflows/...@sha`) or composite actions to inspect their internal steps.
 - **Shell heuristic boundaries:** `WG004` checks known untrusted GitHub event fields; custom action outputs or indirect file writes are not tracked across steps via taint analysis.
 - **Checkout credential heuristic:** `WG005` suppresses warnings when subsequent `run:` steps contain `git push`/`git commit`/`git tag`/`gh release`, but third-party actions that implicitly push using `.git/config` credentials may require a baseline entry or `persist-credentials: true`.
-- **Single-directory scan:** Scans top-level `.yml`/`.yaml` files directly inside `workflows-path` (matching GitHub Actions behavior, which ignores nested subdirectories under `.github/workflows/`), and skips symlinks.
+- **Single-directory scan:** Scans top-level `.yml`/`.yaml` files directly inside `workflows-path` (matching GitHub Actions behavior) and skips symlinks.
 
-## Contributing Rules
+---
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for instructions on adding new rules, fixtures, and tests.
+## Development
+
+```bash
+npm run typecheck   # TypeScript strict check
+npm run lint        # ESLint across src/ and test/
+npm test            # Vitest test suite
+npm run build       # Bundle CLI & Action to dist/index.cjs
+```
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for adding new rules, [SECURITY.md](./SECURITY.md) for reporting vulnerabilities, and [CHANGELOG.md](./CHANGELOG.md) for release history.
+
+## License
+
+[MIT](./LICENSE) © 2026 WorkflowGuard Contributors
